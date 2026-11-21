@@ -101,14 +101,14 @@ export function useTunerStore() {
 
   const [metronomeBeats, setMetronomeBeats] = useState<number>(() => {
     const saved = Number(localStorage.getItem(STORAGE_KEYS.metronomeBeats));
-    return Number.isFinite(saved) && saved >= 1 && saved <= 12 ? saved : 4;
+    return Number.isFinite(saved) && saved >= 1 && saved <= 20 ? saved : 4;
   });
 
   const [metronomeAccents, setMetronomeAccents] = useState<boolean[]>(() => {
-    const fallback = Array.from({ length: 12 }, (_, i) => i === 0);
+    const fallback = Array.from({ length: 20 }, (_, i) => i === 0);
     const saved = readJson<boolean[]>(STORAGE_KEYS.metronomeAccents, fallback);
-    if (!Array.isArray(saved) || saved.length !== 12) return fallback;
-    return saved.map(Boolean);
+    if (!Array.isArray(saved) || saved.length === 0) return fallback;
+    return Array.from({ length: 20 }, (_, i) => Boolean(saved[i]));
   });
 
   useEffect(() => {

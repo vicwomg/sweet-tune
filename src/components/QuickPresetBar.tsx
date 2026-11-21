@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, Edit3 } from 'lucide-react';
+import { ChevronDown, Edit3, Plus } from 'lucide-react';
 import { NOTE_NAMES, type NoteName, type TemperamentPreset } from '../types/tuner';
 import { formatNoteName } from '../audio/temperaments';
 
@@ -11,6 +11,7 @@ interface QuickPresetBarProps {
   onSelectPreset: (id: string) => void;
   onEditPreset: (preset: TemperamentPreset) => void;
   onSelectRoot: (root: NoteName) => void;
+  onOpenNewPreset: () => void;
 }
 
 export const QuickPresetBar: React.FC<QuickPresetBarProps> = ({
@@ -21,6 +22,7 @@ export const QuickPresetBar: React.FC<QuickPresetBarProps> = ({
   onSelectPreset,
   onEditPreset,
   onSelectRoot,
+  onOpenNewPreset,
 }) => {
   const [showKeyPicker, setShowKeyPicker] = useState(false);
 
@@ -61,6 +63,16 @@ export const QuickPresetBar: React.FC<QuickPresetBarProps> = ({
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={onOpenNewPreset}
+          aria-label="Add temperament preset"
+          title="Manage / Add presets"
+          className="inline-flex items-center justify-center rounded-full px-2.5 py-1.5 text-xs bg-zinc-900/70 text-zinc-400 border border-dotted border-zinc-700 hover:text-zinc-200 hover:border-zinc-500 active:scale-95 transition"
+        >
+          <Plus className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Centered temperament info + Key/Root transposition underneath */}

@@ -185,7 +185,7 @@ export const MetronomeView: React.FC<MetronomeViewProps> = ({
 
       if (trackEl && bobEl) {
         const trackW = trackEl.clientWidth;
-        const bobW = 24;
+        const bobW = bobEl.clientWidth || 20;
         const maxOffset = Math.max(0, (trackW - bobW - 16) / 2);
 
         if (!isPlaying || !ctx || swingsRef.current.length === 0) {
@@ -302,43 +302,49 @@ export const MetronomeView: React.FC<MetronomeViewProps> = ({
   };
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-between w-full max-w-md mx-auto px-4 py-4 select-none min-h-0">
-      {/* Beat Dots Grid (up to 12 beats: 4 dots x 3 rows) */}
-      <div className="w-full flex flex-col items-center gap-3">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-zinc-300 text-center">
+    <div className="flex flex-1 flex-col items-center justify-between w-full max-w-md mx-auto px-4 pt-4 pb-2 select-none min-h-0">
+      {/* Top-Aligned Beat Controls & Dots Grid (up to 12 beats: 4 dots x 3 rows) */}
+      <div className="w-full flex flex-col items-center gap-1.5">
+        <h2 className="text-xs font-bold uppercase tracking-widest text-zinc-300 text-center">
           Metronome
         </h2>
 
-        <div className="flex flex-col items-center gap-2.5 w-full">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 text-center">
+        <div className="flex flex-col items-center gap-1.5 w-full">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 text-center">
             Beats · Tap dot to accent
           </span>
-          <div className="flex items-center justify-center gap-4">
+          <div className="flex items-center justify-center gap-3.5">
             <button
               type="button"
               onClick={() => onChangeBeats(Math.max(1, beats - 1))}
               disabled={beats <= 1}
               aria-label="Decrease beats"
-              className="w-11 h-11 flex items-center justify-center rounded-full bg-zinc-900 border border-zinc-800 text-zinc-200 disabled:opacity-35 active:scale-90 transition"
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-zinc-900 border border-zinc-800 text-zinc-200 disabled:opacity-35 active:scale-90 transition"
             >
               <Minus className="w-4 h-4" />
             </button>
-            <span className="w-8 text-center font-mono text-lg font-bold text-zinc-100">
+            <span className="w-8 text-center font-mono text-base font-bold text-zinc-100">
               {beats}
             </span>
             <button
               type="button"
-              onClick={() => onChangeBeats(Math.min(12, beats + 1))}
-              disabled={beats >= 12}
+              onClick={() => onChangeBeats(Math.min(20, beats + 1))}
+              disabled={beats >= 20}
               aria-label="Increase beats"
-              className="w-11 h-11 flex items-center justify-center rounded-full bg-zinc-900 border border-zinc-800 text-zinc-200 disabled:opacity-35 active:scale-90 transition"
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-zinc-900 border border-zinc-800 text-zinc-200 disabled:opacity-35 active:scale-90 transition"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-3.5 py-2">
+        <div
+          className={`grid grid-cols-4 py-1 ${
+            beats > 12
+              ? 'gap-2 [@media(max-height:740px)]:gap-1.5'
+              : 'gap-2.5'
+          }`}
+        >
           {Array.from({ length: beats }, (_, i) => {
             const isAccent = Boolean(accents[i]);
             const isCurrent = isPlaying && currentBeat === i;
@@ -349,7 +355,11 @@ export const MetronomeView: React.FC<MetronomeViewProps> = ({
                 type="button"
                 onClick={() => onToggleAccent(i)}
                 aria-label={`Beat ${i + 1}${isAccent ? ' (accented)' : ''}`}
-                className={`w-13 h-13 rounded-full flex items-center justify-center font-mono text-sm font-bold border-2 transition-all duration-75 active:scale-90 ${
+                className={`${
+                  beats > 12
+                    ? 'w-11 h-11 text-xs [@media(max-height:820px)]:w-10 [@media(max-height:820px)]:h-10 [@media(max-height:720px)]:w-9 [@media(max-height:720px)]:h-9'
+                    : 'w-13 h-13 text-sm'
+                } rounded-full flex items-center justify-center font-mono font-bold border-2 transition-all duration-75 active:scale-90 ${
                   isCurrent
                     ? isAccent
                       ? 'bg-emerald-400 border-emerald-300 text-zinc-950 scale-110 shadow-[0_0_18px_rgba(52,211,153,0.75)]'
@@ -366,97 +376,100 @@ export const MetronomeView: React.FC<MetronomeViewProps> = ({
         </div>
       </div>
 
-      {/* Tempo Readout & Controls */}
-      <div className="w-full flex flex-col items-center gap-3 my-auto">
-        {/* Horizontal Harmonic Pendulum Track */}
-        <div
-          ref={trackElRef}
-          aria-label="Horizontal metronome pendulum"
-          className="relative w-full h-11 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center justify-center overflow-hidden px-2"
-        >
-          {/* Horizontal guide line & scale ticks */}
-          <div className="absolute left-4 right-4 h-px bg-zinc-800" />
-          <div className="absolute left-1/4 h-2.5 w-px bg-zinc-800" />
+      {/* Bottom-Aligned Tempo Controls & Play Bar */}
+      <div className="w-full flex flex-col items-center gap-8 mt-auto pb-1">
+        {/* Tempo Readout & Controls */}
+        <div className="w-full flex flex-col items-center gap-2">
+          {/* Horizontal Harmonic Pendulum Track */}
           <div
-            ref={centerTickElRef}
-            className="absolute left-1/2 h-6 w-0.5 -translate-x-1/2 bg-zinc-700 rounded-full transition-colors duration-75"
+            ref={trackElRef}
+            aria-label="Horizontal metronome pendulum"
+            className="relative w-full h-9 rounded-2xl bg-zinc-900/90 border border-zinc-800 flex items-center justify-center overflow-hidden px-2"
+          >
+            {/* Horizontal guide line & scale ticks */}
+            <div className="absolute left-4 right-4 h-px bg-zinc-800" />
+            <div className="absolute left-1/4 h-2 w-px bg-zinc-800" />
+            <div
+              ref={centerTickElRef}
+              className="absolute left-1/2 h-5 w-0.5 -translate-x-1/2 bg-zinc-700 rounded-full transition-colors duration-75"
+            />
+            <div className="absolute left-3/4 h-2 w-px bg-zinc-800" />
+
+            {/* Swinging pendulum bob */}
+            <div
+              ref={bobElRef}
+              className="relative z-10 w-5 h-5 rounded-full will-change-transform"
+              style={{ backgroundColor: '#71717a', opacity: 0.5, transform: 'translate3d(0px, 0, 0)' }}
+            />
+          </div>
+
+          <div className="flex flex-col items-center">
+            <span className="font-mono text-5xl leading-none font-black tracking-tight text-zinc-50">
+              {bpm}
+            </span>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500 mt-0.5">
+              BPM
+            </span>
+          </div>
+
+          <input
+            type="range"
+            min={MIN_BPM}
+            max={MAX_BPM}
+            step={1}
+            value={bpm}
+            onChange={(e) => onChangeBpm(parseInt(e.target.value, 10))}
+            aria-label="Tempo BPM"
+            className="w-full h-6 accent-emerald-500 cursor-pointer"
           />
-          <div className="absolute left-3/4 h-2.5 w-px bg-zinc-800" />
 
-          {/* Swinging pendulum bob */}
-          <div
-            ref={bobElRef}
-            className="relative z-10 w-6 h-6 rounded-full will-change-transform"
-            style={{ backgroundColor: '#71717a', opacity: 0.5, transform: 'translate3d(0px, 0, 0)' }}
-          />
+          <div className="grid grid-cols-4 gap-2 w-full">
+            {[-5, -1, 1, 5].map((delta) => (
+              <button
+                key={delta}
+                type="button"
+                onClick={() => stepBpm(delta)}
+                className="py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono font-bold text-zinc-200 active:scale-95 transition"
+              >
+                {delta > 0 ? `+${delta}` : delta}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-col items-center">
-          <span className="font-mono text-6xl font-black tracking-tight text-zinc-50">
-            {bpm}
-          </span>
-          <span className="text-xs font-bold uppercase tracking-widest text-zinc-500">
-            BPM
-          </span>
+        {/* Play/Stop & Tap Tempo */}
+        <div className="w-full grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={togglePlay}
+            className={`flex items-center justify-center gap-2 py-3 rounded-2xl font-bold text-base shadow-lg active:scale-95 transition ${
+              isPlaying
+                ? 'bg-rose-500 text-zinc-950 shadow-rose-500/20'
+                : 'bg-emerald-500 text-zinc-950 shadow-emerald-500/20'
+            }`}
+          >
+            {isPlaying ? (
+              <>
+                <Square className="w-4 h-4 fill-current" />
+                <span>Stop</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 fill-current" />
+                <span>Start</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleTapTempo}
+            className="flex items-center justify-center gap-2 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-zinc-100 font-bold text-base active:scale-95 active:bg-zinc-800 transition"
+          >
+            <Hand className="w-4 h-4 text-purple-400" />
+            <span>Tap</span>
+          </button>
         </div>
-
-        <input
-          type="range"
-          min={MIN_BPM}
-          max={MAX_BPM}
-          step={1}
-          value={bpm}
-          onChange={(e) => onChangeBpm(parseInt(e.target.value, 10))}
-          aria-label="Tempo BPM"
-          className="w-full h-7 accent-emerald-500 cursor-pointer"
-        />
-
-        <div className="grid grid-cols-4 gap-2 w-full">
-          {[-5, -1, 1, 5].map((delta) => (
-            <button
-              key={delta}
-              type="button"
-              onClick={() => stepBpm(delta)}
-              className="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-mono font-bold text-zinc-200 active:scale-95 transition"
-            >
-              {delta > 0 ? `+${delta}` : delta}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Play/Stop & Tap Tempo */}
-      <div className="w-full grid grid-cols-2 gap-3 pt-2 pb-2">
-        <button
-          type="button"
-          onClick={togglePlay}
-          className={`flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-base shadow-lg active:scale-95 transition ${
-            isPlaying
-              ? 'bg-rose-500 text-zinc-950 shadow-rose-500/20'
-              : 'bg-emerald-500 text-zinc-950 shadow-emerald-500/20'
-          }`}
-        >
-          {isPlaying ? (
-            <>
-              <Square className="w-4 h-4 fill-current" />
-              <span>Stop</span>
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4 fill-current" />
-              <span>Start</span>
-            </>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={handleTapTempo}
-          className="flex items-center justify-center gap-2 py-4 rounded-2xl bg-zinc-900 border border-zinc-700 text-zinc-100 font-bold text-base active:scale-95 active:bg-zinc-800 transition"
-        >
-          <Hand className="w-4 h-4 text-purple-400" />
-          <span>Tap</span>
-        </button>
       </div>
     </div>
   );

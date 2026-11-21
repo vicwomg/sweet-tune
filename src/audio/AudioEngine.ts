@@ -348,7 +348,14 @@ export function detectPitch(
 
   // Refine fundamental frequency to < 0.1 cent via two-window phase difference across matched harmonics
   const maxH = Math.min(5, Math.floor(maxFreqHz / bestF0));
-  const estimates: { f0: number; weight: number; stability: number }[] = [];
+  const estimates: {
+    h: number;
+    f0: number;
+    snr: number;
+    excess: number;
+    stability: number;
+    weight: number;
+  }[] = [];
 
   for (let h = 1; h <= maxH; h++) {
     const targetBin = (bestF0 * h) / binHz;
@@ -379,12 +386,14 @@ export function detectPitch(
     const estF0 = refined.hz / h;
     if (Math.abs(estF0 - bestF0) / bestF0 > 0.04) continue;
 
-    // Optimal Cramér-Rao weighting with capped SNR so silent bins don't let one harmonic dominate
     const cappedSnr = Math.min(snr[k], 30);
     estimates.push({
+      h,
       f0: estF0,
-      weight: h * h * cappedSnr * cappedSnr * refined.stability * (excess[k] / (topPeaks[0].excess + eps) + 0.1),
+      snr: cappedSnr,
+      excess: excess[k],
       stability: refined.stability,
+      weight: 0,
     });
   }
 
@@ -392,19 +401,46 @@ export function detectPitch(
     return { hz: 0, clarity: 0 };
   }
 
-  // Find consensus anchor via unweighted median (>= 3 harmonics) so a single harmonic
-  // corrupted by another instrument cannot outvote the remaining harmonics
-  const byFreq = [...estimates].sort((a, b) => a.f0 - b.f0);
+  // Check if fundamental (h=1) or 2nd harmonic (h=2) has clean SNR.
+  // When lower partials are clean, prioritize them (1/h^2 decay) so string stiffness
+  // inharmonicity and beating on h=3..5 cannot pull the perceived pitch sharp/flat.
+  // Only fall back to upper-harmonic weighting when h=1 is buried in loud-room noise.
+  const h1Est = estimates.find((e) => e.h === 1);
+  const h2Est = estimates.find((e) => e.h === 2);
+  const cleanFundamental = Boolean(h1Est && h1Est.snr >= 5.5 && h1Est.stability >= 0.55);
+  const cleanSecondHarm = Boolean(h2Est && h2Est.snr >= 6.5 && h2Est.stability >= 0.55);
+
+  const activeEstimates = cleanFundamental
+    ? estimates.filter((e) => e.h <= 2)
+    : cleanSecondHarm
+      ? estimates.filter((e) => e.h <= 3)
+      : estimates;
+
+  for (const est of activeEstimates) {
+    const relExcess = est.excess / (topPeaks[0].excess + eps) + 0.1;
+    if (cleanFundamental || cleanSecondHarm) {
+      // Fundamental-priority weighting: avoids upper-harmonic inharmonicity fluctuation
+      est.weight =
+        (1 / (est.h * est.h)) * est.snr * est.snr * est.stability * relExcess;
+    } else {
+      // Loud-room weak-fundamental mode: upper harmonics carry finer frequency resolution
+      est.weight =
+        est.h * est.h * est.snr * est.snr * est.stability * relExcess;
+    }
+  }
+
+  // Find consensus anchor via unweighted median (>= 3 harmonics) or highest-weight partial
+  const byFreq = [...activeEstimates].sort((a, b) => a.f0 - b.f0);
   const anchorF0 =
-    byFreq.length >= 3
+    byFreq.length >= 3 && !cleanFundamental
       ? byFreq[byFreq.length >> 1].f0
-      : [...estimates].sort((a, b) => b.weight - a.weight)[0].f0;
+      : [...activeEstimates].sort((a, b) => b.weight - a.weight)[0].f0;
 
   let weightedSum = 0;
   let totalWeight = 0;
   let maxStability = 0;
 
-  for (const est of estimates) {
+  for (const est of activeEstimates) {
     if (Math.abs(est.f0 - anchorF0) / anchorF0 <= 0.006) {
       weightedSum += est.f0 * est.weight;
       totalWeight += est.weight;
@@ -556,6 +592,9 @@ export class AudioEngine {
   private pendingMidiCount = 0;
   private recentCents: number[] = [];
   private smoothedCents = 0;
+  private prevRms = 0;
+  private attackHoldFrames = 0;
+  private isLockedInTune = false;
   private holdFrames = 0;
   private isGateOpen = false;
   private zeroSignalFrames = 0;
@@ -818,11 +857,14 @@ export class AudioEngine {
     const gateThreshold = this.isGateOpen ? noiseGate * 0.45 : noiseGate;
 
     if (rms < gateThreshold) {
+      this.prevRms = rms;
       if (this.holdFrames > 0) {
         this.holdFrames--;
         return;
       }
       this.isGateOpen = false;
+      this.isLockedInTune = false;
+      this.attackHoldFrames = 0;
       this.pendingMidi = null;
       this.pendingMidiCount = 0;
       this.recentCents = [];
@@ -842,6 +884,12 @@ export class AudioEngine {
       return;
     }
 
+    // Detect sharp pluck-attack transient (initial ~75ms string deflection spike)
+    if (this.isGateOpen && this.prevRms > 0 && rms > this.prevRms * 1.38) {
+      this.attackHoldFrames = 3;
+    }
+    this.prevRms = rms;
+
     const hintHz =
       lockedMidi !== null
         ? midiToTargetFrequency(lockedMidi, a4Hz, preset, rootNote)
@@ -853,6 +901,8 @@ export class AudioEngine {
         return;
       }
       this.isGateOpen = false;
+      this.isLockedInTune = false;
+      this.attackHoldFrames = 0;
       this.pendingMidi = null;
       this.pendingMidiCount = 0;
       this.recentCents = [];
@@ -886,10 +936,12 @@ export class AudioEngine {
       if (!lastEnabled || !wasGateOpen) {
         // Switch immediately when starting from silence or if previous note is disabled
         this.lastAutoMidi = nearest;
+        this.isLockedInTune = false;
         this.pendingMidi = null;
         this.pendingMidiCount = 0;
         this.recentCents = [];
-        this.smoothedCents = 0;
+        const initTargetHz = midiToTargetFrequency(nearest, a4Hz, preset, rootNote);
+        this.smoothedCents = Math.max(-100, Math.min(100, 1200 * Math.log2(hz / initTargetHz)));
       } else if (
         nearest !== this.lastAutoMidi &&
         Math.abs(floatMidi - this.lastAutoMidi) > 0.65
@@ -899,10 +951,12 @@ export class AudioEngine {
           this.pendingMidiCount++;
           if (this.pendingMidiCount >= 2) {
             this.lastAutoMidi = nearest;
+            this.isLockedInTune = false;
             this.pendingMidi = null;
             this.pendingMidiCount = 0;
             this.recentCents = [];
-            this.smoothedCents = 0;
+            const initTargetHz = midiToTargetFrequency(nearest, a4Hz, preset, rootNote);
+            this.smoothedCents = Math.max(-100, Math.min(100, 1200 * Math.log2(hz / initTargetHz)));
           } else {
             return;
           }
@@ -921,21 +975,44 @@ export class AudioEngine {
     const finalTargetHz = midiToTargetFrequency(midi, a4Hz, preset, rootNote);
     const rawCents = Math.max(-100, Math.min(100, 1200 * Math.log2(hz / finalTargetHz)));
 
-    // 3-frame median filter rejects single-frame noise spikes before exponential smoothing
+    // 5-frame (~125ms) median filter strips harmonic-beating excursions & noise spikes
     this.recentCents.push(rawCents);
-    if (this.recentCents.length > 3) this.recentCents.shift();
-    let filteredCents = rawCents;
-    if (this.recentCents.length === 3) {
-      const [a, b, c] = this.recentCents;
-      filteredCents = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
-    }
+    if (this.recentCents.length > 5) this.recentCents.shift();
+    const sortedCents = [...this.recentCents].sort((a, b) => a - b);
+    const filteredCents = sortedCents[sortedCents.length >> 1];
 
-    this.smoothedCents += 0.25 * (filteredCents - this.smoothedCents);
+    // Adaptive dual-speed smoothing:
+    // - Heavily damped during pluck attack transient (~75ms)
+    // - Fast when actively turning the tuning peg (|delta| > 3.5c)
+    // - Steady lock when holding a sustained note (|delta| <= 2.2c)
+    const deltaCents = Math.abs(filteredCents - this.smoothedCents);
+    let alpha = 0.055;
+    if (this.attackHoldFrames > 0) {
+      this.attackHoldFrames--;
+      alpha = 0.03;
+    } else if (deltaCents > 4.0) {
+      alpha = 0.2;
+    } else if (deltaCents > 2.2) {
+      alpha = 0.11;
+    }
+    this.smoothedCents += alpha * (filteredCents - this.smoothedCents);
+
+    // Tight strobe-stop deadband near 0.0c: enter at <= 0.35c, exit at > 0.55c
+    const absCents = Math.abs(this.smoothedCents);
+    if (this.isLockedInTune) {
+      if (absCents > 0.55) {
+        this.isLockedInTune = false;
+      }
+    } else if (absCents <= 0.35) {
+      this.isLockedInTune = true;
+    }
 
     const pc = ((midi % 12) + 12) % 12;
     const octave = Math.floor(midi / 12) - 1;
 
-    const effectiveCents = Math.abs(this.smoothedCents) < 0.3 ? 0 : this.smoothedCents;
+    // Preserve full 0.1c granularity on displayCents; only stop strobe drift inside the tight deadband
+    const displayCents = absCents < 0.15 ? 0 : this.smoothedCents;
+    const effectiveCents = this.isLockedInTune ? 0 : this.smoothedCents;
     const strobeVelocityHz = finalTargetHz * (Math.pow(2, effectiveCents / 1200) - 1);
 
     this.onFrame({
@@ -945,7 +1022,7 @@ export class AudioEngine {
       pitchClass: pc,
       detectedHz: hz,
       targetHz: finalTargetHz,
-      cents: this.smoothedCents,
+      cents: displayCents,
       phaseVelocityHz: strobeVelocityHz,
       phase: 0,
       clarity,

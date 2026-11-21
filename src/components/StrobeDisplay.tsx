@@ -59,6 +59,7 @@ export const StrobeDisplay: React.FC<StrobeDisplayProps> = ({
   const rotationRef = useRef(0);
   const smoothedCentsRef = useRef(0);
   const smoothedVelRef = useRef(0);
+  const inTuneLockRef = useRef(false);
   const activeAlphaRef = useRef(0.25);
   const lastDisplayMidiRef = useRef(69);
   const lastTextUpdateRef = useRef(0);
@@ -80,13 +81,36 @@ export const StrobeDisplay: React.FC<StrobeDisplayProps> = ({
       activeAlphaRef.current += (isActive ? 0.25 : 0.08) * (targetAlpha - activeAlphaRef.current);
 
       if (isActive) {
-        smoothedCentsRef.current += 0.08 * (frame.cents - smoothedCentsRef.current);
-        smoothedVelRef.current += 0.1 * (frame.phaseVelocityHz - smoothedVelRef.current);
+        if (frame.midi !== lastDisplayMidiRef.current) {
+          inTuneLockRef.current = false;
+          smoothedCentsRef.current = frame.cents;
+        } else {
+          smoothedCentsRef.current += 0.1 * (frame.cents - smoothedCentsRef.current);
+        }
         lastDisplayMidiRef.current = frame.midi;
+
+        const absCents = Math.abs(smoothedCentsRef.current);
+        if (inTuneLockRef.current) {
+          if (absCents > 1.2) {
+            inTuneLockRef.current = false;
+          }
+        } else if (absCents <= 0.8) {
+          inTuneLockRef.current = true;
+        }
+
+        if (absCents <= 0.4) {
+          // Only brake strobe to a complete stop when within 0.4 cents of target
+          smoothedVelRef.current *= 0.7;
+          if (Math.abs(smoothedVelRef.current) < 0.02) smoothedVelRef.current = 0;
+        } else {
+          smoothedVelRef.current += 0.1 * (frame.phaseVelocityHz - smoothedVelRef.current);
+        }
+
         // Convert phaseVelocityHz into readable visual radians/sec
         const vel = Math.max(-6, Math.min(6, smoothedVelRef.current));
         rotationRef.current += vel * Math.PI * 0.22 * dt;
       } else {
+        inTuneLockRef.current = false;
         smoothedCentsRef.current *= 0.92;
         smoothedVelRef.current *= 0.9;
       }
@@ -96,8 +120,9 @@ export const StrobeDisplay: React.FC<StrobeDisplayProps> = ({
       const octave = Math.floor(displayMidi / 12) - 1;
       const noteText = formatNoteName(pc, useFlats);
 
-      const cents = smoothedCentsRef.current;
-      const inTune = isActive && Math.abs(cents) <= 1.5;
+      const inTune = isActive && inTuneLockRef.current;
+      const cents =
+        Math.abs(smoothedCentsRef.current) < 0.15 ? 0 : smoothedCentsRef.current;
       const close = isActive && Math.abs(cents) <= 6.0;
 
       // Throttle numeric/text updates to ~9 Hz so digits don't blur

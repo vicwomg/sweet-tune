@@ -422,6 +422,7 @@ export function App() {
           onSelectPreset={store.selectPreset}
           onEditPreset={(preset) => setEditingPreset(preset)}
           onSelectRoot={store.setRootNote}
+          onOpenNewPreset={() => setShowManager(true)}
         />
       </div>
 

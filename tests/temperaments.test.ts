@@ -212,5 +212,36 @@ describe('temperaments & pitch math', () => {
       const { hz } = detectPitch(noiseOnly, sr);
       expect(hz).toBe(0);
     }
+
+    // 5. Plucked string with stiffness inharmonicity (f_h = h * f0 * sqrt(1 + B * h^2))
+    //    and fluctuating upper harmonics does not drift sharp with 4th/5th overtones
+    {
+      const f0 = 110.0; // A2 wound guitar string
+      const B = 0.00035; // typical wound string inharmonicity coefficient
+      const f1 = f0 * Math.sqrt(1 + B * 1); // true perceived fundamental (~110.019 Hz)
+
+      const makeInharmonicFrame = (upperGain: number) => {
+        const buf = new Float32Array(4096);
+        for (let i = 0; i < 4096; i++) {
+          const t = i / sr;
+          let s = 0;
+          const amps = [0.55, 0.45, 0.35 * upperGain, 0.4 * upperGain, 0.35 * upperGain];
+          for (let h = 1; h <= 5; h++) {
+            const fh = h * f0 * Math.sqrt(1 + B * h * h);
+            s += amps[h - 1] * Math.sin(2 * Math.PI * fh * t + h * 0.4);
+          }
+          buf[i] = s;
+        }
+        return buf;
+      };
+
+      const lowUpper = detectPitch(makeInharmonicFrame(0.3), sr);
+      const highUpper = detectPitch(makeInharmonicFrame(1.5), sr);
+
+      // Both frames lock closely to perceived fundamental f1 (< 0.8 cents) with < 0.3 cents fluctuation between them
+      expect(Math.abs(frequencyToCentsError(lowUpper.hz, f1))).toBeLessThan(0.8);
+      expect(Math.abs(frequencyToCentsError(highUpper.hz, f1))).toBeLessThan(0.8);
+      expect(Math.abs(frequencyToCentsError(highUpper.hz, lowUpper.hz))).toBeLessThan(0.3);
+    }
   });
 });
