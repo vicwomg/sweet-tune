@@ -10,6 +10,14 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  @media (display-mode: standalone) {
+    html,
+    body,
+    #root {
+      height: 100lvh;
+    }
+  }
+
   /* Scale up rem-based fonts and buttons on screens taller than iPhone SE (667px) */
   @media (min-height: 700px) {
     html {

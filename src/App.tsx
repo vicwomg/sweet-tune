@@ -91,6 +91,24 @@ export function App() {
     };
   }, []);
 
+  // Force iOS standalone PWA to commit full-screen layout without waiting for first swipe
+  useEffect(() => {
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (!isStandalone) return;
+
+    const resetViewport = () => window.scrollTo(0, 0);
+    const rafId = requestAnimationFrame(resetViewport);
+    const timerId = window.setTimeout(resetViewport, 60);
+    window.addEventListener("visibilitychange", resetViewport);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      window.removeEventListener("visibilitychange", resetViewport);
+    };
+  }, []);
+
   // Push updated config to AudioWorklet whenever preset, root, A4, or lock changes
   useEffect(() => {
     engineRef.current?.updateConfig({
@@ -308,7 +326,7 @@ export function App() {
 
   return (
     <div
-      className="fixed top-0 left-0 right-0 h-dvh flex flex-col w-full bg-zinc-950 text-zinc-100 overflow-hidden"
+      className="fixed top-0 left-0 right-0 h-full flex flex-col w-full bg-zinc-950 text-zinc-100 overflow-hidden"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
