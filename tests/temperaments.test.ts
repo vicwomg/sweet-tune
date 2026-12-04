@@ -244,4 +244,26 @@ describe('temperaments & pitch math', () => {
       expect(Math.abs(frequencyToCentsError(highUpper.hz, lowUpper.hz))).toBeLessThan(0.3);
     }
   });
+
+  it('tracks low bass E1 (41.20 Hz) and B0 (30.87 Hz) accurately even with weak fundamental', () => {
+    for (const sr of [44100, 48000]) {
+      for (const targetHz of [41.2034, 30.8677]) {
+        const buf = new Float32Array(8192);
+        for (let i = 0; i < 8192; i++) {
+          const t = i / sr;
+          // Phone mic rolls off fundamental (0.04) while 2nd-6th harmonics dominate
+          buf[i] =
+            0.04 * Math.sin(2 * Math.PI * targetHz * t) +
+            0.35 * Math.sin(2 * Math.PI * targetHz * 2 * t + 0.3) +
+            0.65 * Math.sin(2 * Math.PI * targetHz * 3 * t + 0.7) +
+            0.60 * Math.sin(2 * Math.PI * targetHz * 4 * t + 1.1) +
+            0.40 * Math.sin(2 * Math.PI * targetHz * 5 * t + 1.5) +
+            0.25 * Math.sin(2 * Math.PI * targetHz * 6 * t + 1.9);
+        }
+        const { hz, clarity } = detectPitch(buf, sr);
+        expect(clarity).toBeGreaterThan(0.28);
+        expect(Math.abs(frequencyToCentsError(hz, targetHz))).toBeLessThan(0.8);
+      }
+    }
+  });
 });

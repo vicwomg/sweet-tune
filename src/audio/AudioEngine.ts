@@ -184,8 +184,8 @@ export function detectPitch(
     mag[k] = Math.hypot(re[k], im[k]);
   }
 
-  // Estimate local spectral noise floor via sliding median (±14 bins ≈ ±160 Hz)
-  const floorRadius = 14;
+  // Estimate local spectral noise floor via sliding median (±160 Hz)
+  const floorRadius = Math.max(12, Math.round(160 / binHz));
   const noiseFloor = new Float32Array(maxBin + 1);
   const scratch = new Float32Array(floorRadius * 2 + 1);
 
@@ -250,10 +250,11 @@ export function detectPitch(
   const minF0 = hintHz ? Math.max(27, hintHz * Math.pow(2, -3 / 12)) : 27;
   const maxF0 = hintHz ? Math.min(2200, hintHz * Math.pow(2, 3 / 12)) : 2200;
 
-  // Generate candidate fundamentals f_peak / h for h = 1..4 (handles missing/weak fundamentals)
+  // Generate candidate fundamentals f_peak / h for h = 1..6 (handles missing/weak bass fundamentals)
   const candidates: number[] = [];
   for (const p of topPeaks) {
-    for (let h = 1; h <= 4; h++) {
+    const maxSubH = p.freq < 500 ? 6 : 4;
+    for (let h = 1; h <= maxSubH; h++) {
       const f0 = p.freq / h;
       if (f0 < minF0 || f0 > maxF0) continue;
       // Deduplicate candidates within 1.2%
@@ -279,12 +280,13 @@ export function detectPitch(
   let bestPeakSnr = 0;
 
   for (const f0 of candidates) {
-    const maxH = Math.min(6, Math.floor(maxFreqHz / f0));
+    const maxH = Math.min(f0 < 120 ? 8 : 6, Math.floor(maxFreqHz / f0));
     let totalScore = 0;
     let oddScore = 0;
     let matchedCount = 0;
     let peakSnr = 0;
     let h1Snr = 0;
+    let h2Snr = 0;
     let h3Snr = 0;
 
     for (let h = 1; h <= maxH; h++) {
@@ -292,7 +294,7 @@ export function detectPitch(
       const center = Math.round(targetBin);
       if (center < 1 || center > peakMaxBin) break;
 
-      // Search ±1 bin around expected harmonic (accounts for slight guitar inharmonicity)
+      // Search ±1 bin around expected harmonic (accounts for slight string inharmonicity)
       let localBestK = center;
       let localBestExcess = excess[center];
       if (center - 1 >= 1 && excess[center - 1] > localBestExcess) {
@@ -306,6 +308,7 @@ export function detectPitch(
 
       const hSnr = snr[localBestK];
       if (h === 1) h1Snr = hSnr;
+      if (h === 2) h2Snr = hSnr;
       if (h === 3) h3Snr = hSnr;
 
       if (hSnr >= 2.4 && localBestExcess > 0) {
@@ -329,10 +332,10 @@ export function detectPitch(
     if (matchedCount >= 2 && peakSnr < 3.0) continue;
 
     // Mild harmonic richness bonus when >= 2 harmonics align
-    const harmonicBonus = matchedCount >= 2 ? 1 + 0.06 * Math.min(matchedCount, 5) : 1;
-    // Slight preference for presence of fundamental to break near-ties cleanly
-    const fundBonus = h1Snr >= 2.4 ? 1.04 : 1.0;
-    const score = totalScore * harmonicBonus * fundBonus;
+    const harmonicBonus = matchedCount >= 2 ? 1 + 0.06 * Math.min(matchedCount, 6) : 1;
+    // Prefer candidates whose 1st or 2nd harmonic is actually present; penalize gapped subharmonics (e.g. 4/3 ghosts)
+    const lowHarmFactor = h1Snr >= 2.4 ? 1.05 : h2Snr >= 2.4 ? 1.0 : 0.72;
+    const score = totalScore * harmonicBonus * lowHarmFactor;
 
     if (score > bestScore) {
       bestScore = score;
@@ -758,10 +761,10 @@ export class AudioEngine {
 
     const source = ctx.createMediaStreamSource(stream);
 
-    // Bandpass conditioning: strip sub-bass rumble/DC (<32 Hz) and high-frequency hiss (>2400 Hz)
+    // Bandpass conditioning: strip sub-bass rumble/DC (<24 Hz, preserving B0=30.9Hz & E1=41.2Hz) and hiss (>2400 Hz)
     const highpass = ctx.createBiquadFilter();
     highpass.type = 'highpass';
-    highpass.frequency.value = 32;
+    highpass.frequency.value = 24;
     highpass.Q.value = 0.707;
 
     const lowpass = ctx.createBiquadFilter();
@@ -782,7 +785,7 @@ export class AudioEngine {
     compressor.release.value = 0.08;
 
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 4096;
+    analyser.fftSize = 8192;
     analyser.smoothingTimeConstant = 0;
 
     source
